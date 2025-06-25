@@ -1,4 +1,15 @@
 {
+    "system": {
+        "project_name": "beta_fl3",
+        "baud_rate": 9600,
+        "slave_address": 100,
+        "req_vars": {
+            "DMS": [
+                "nvoOnOff", "nvoHeatCool", "nvoFailure", "nvoErrStatus", "nvoFanSpeed", 
+                "nvoSpaceTemp", "nvoSetpoint", "nviOnOff", "nviHeatCool", "nviSetpoint"
+            ]
+        }
+    },
     "devices": [
         {
             "device_name": "DMS_14_1",

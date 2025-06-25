@@ -1,21 +1,14 @@
 import pandas as pd
 
 from classes import LMGateProject
-from utils import read_devices_json
+from utils import read_json_config
 
 
 XIF_PATH = 'to_parse/DMS.xif'
 SNVT_TABLE_PATH = 'to_parse/SNVT.csv'
 DEVICES_JSON_PATH = 'to_parse/system.json'
-PROJECT_NAME = 'beta_fl3'           # Укажи название проекта
 
-# Укажи переменные, которые нужно читать с LON устройства
-req_vars = {
-    'DMS': [
-        'nvoOnOff', 'nvoHeatCool', 'nvoFailure', 'nvoErrStatus', 'nvoFanSpeed', 
-        'nvoSpaceTemp', 'nvoSetpoint', 'nviOnOff', 'nviHeatCool', 'nviSetpoint'
-    ]
-}
+base_config = read_json_config(DEVICES_JSON_PATH)
 
 
 def main():
@@ -31,16 +24,18 @@ def main():
         .iloc[1:]
     )
 
-    devices_list = read_devices_json(DEVICES_JSON_PATH)
+    system_config = base_config["system"]
+    devices_config = base_config["devices"]
+    req_vars = system_config["req_vars"]
 
     project = LMGateProject(
-        name=PROJECT_NAME,
+        name=system_config["project_name"],
         xif_path=XIF_PATH,
-        devices=devices_list,
+        devices=devices_config,
         snvt_table=snvt_table,
         required_vars=req_vars['DMS'],
-        baud_rate=9600,             # Укажи Baud Rate LM-Gate
-        slave_address=100           # Укажи Modbus адрес LM-Gate
+        baud_rate=system_config["baud_rate"],
+        slave_address=system_config["slave_address"]
     )
     project.generate()
     project.dump()

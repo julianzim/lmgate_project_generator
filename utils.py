@@ -6,12 +6,12 @@ import pandas as pd
 from classes import NetworkVariable, ItemSG3, ItemSG2
 
 
-def read_devices_json(json_path: str) -> list[dict]:
-    '''Читаем json с названиями устройств и их адресами.
-    Например, устройство DMS_14_1 - lON '''
+def read_json_config(json_path: str) -> list[dict]:
+    '''Читаем json конфигурацию системы с общими настройками проекта, 
+    названиями опрашиваемых устройств и их адресами'''
     with open(json_path, "r") as fp:
         data = json.load(fp)
-    return data["devices"]
+    return data
 
 
 def eval_reg_count(nv_size: int):
