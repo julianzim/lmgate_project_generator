@@ -2,6 +2,87 @@ import re
 import os
 import pandas as pd
 
+from typing import Optional
+from enum import Enum
+
+
+class ScalingType(Enum):
+    LINEAR = 'Linear'
+    SQUARE_ROOT = 'Square Root'
+
+
+class ScaledDataType(Enum):
+    CHAR = 'Char'
+    BYTE = 'Byte'
+    SHORT = 'Short'
+    WORD = 'Word'
+    LONG = 'Long'
+    DWORD = 'DWord'
+    FLOAT = 'Float'
+    DOUBLE = 'Double'
+
+
+opc_scaling_map = {
+    'nviOnOff': {
+        'scaling_type': ScalingType.LINEAR,
+        'scaled_data_type': ScaledDataType.WORD,
+        'raw_low': 0.0,
+        'raw_high': 513.0,
+        'scaled_low': 0.0,
+        'scaled_high': 1.0
+    },
+    'nvoOnOff': {
+        'scaling_type': ScalingType.LINEAR,
+        'scaled_data_type': ScaledDataType.WORD,
+        'raw_low': 0.0,
+        'raw_high': 51201.0,
+        'scaled_low': 0.0,
+        'scaled_high': 1.0
+    },
+    'nvoFailure': {
+        'scaling_type': ScalingType.LINEAR,
+        'scaled_data_type': ScaledDataType.WORD,
+        'raw_low': 0.0,
+        'raw_high': 51201.0,
+        'scaled_low': 0.0,
+        'scaled_high': 1.0
+    },
+    'nvoFanSpeed': {
+        'scaling_type': ScalingType.LINEAR,
+        'scaled_data_type': ScaledDataType.WORD,
+        'raw_low': 0.0,
+        'raw_high': 51201.0,
+        'scaled_low': 0.0,
+        'scaled_high': 200.0
+    }
+}
+
+
+class ScalingOPC:
+    def __init__(
+        self,
+        scaling_type: ScalingType,
+        scaled_data_type: ScaledDataType,
+        raw_low: float,
+        raw_high: float,
+        scaled_low: float,
+        scaled_high: float,
+        clamp_low: bool = True,
+        clamp_high: bool = True,
+        eng_units: Optional[str] = None,
+        negate_value: Optional[bool] = False
+    ):
+        self.scaling_type = scaling_type.value
+        self.scaled_data_type = scaled_data_type.value
+        self.raw_low = f'{raw_low:.6f}'
+        self.raw_high = f'{raw_high:.6f}'
+        self.scaled_low = f'{scaled_low:.6f}'
+        self.scaled_high = f'{scaled_high:.6f}'
+        self.clamp_low = int(clamp_low)
+        self.clamp_high = int(clamp_high)
+        self.eng_units = eng_units
+        self.negate_value = int(negate_value)
+
 
 class NetworkVariable:
     def __init__(
@@ -84,12 +165,12 @@ class ItemSG2(Item):
         self.scale_a = scale_a
         self.scale_b = scale_b
         self.scale_c = scale_c
-        self._all_fields = [
+        self.__all_fields = [
             self.active, self.device_name, self.nv_name, self.idx, self.access, self.snvt_name,
             self.snvt_id, self.nv_format, self.nv_size, self.scale_a, self.scale_b, self.scale_c,
             self.description
         ]
-        self._all_fields_str = [str(field) for field in self._all_fields]
+        self._all_fields_str = [str(field) for field in self.__all_fields]
 
     def __str__(self):
         return '\n'.join(self._all_fields_str) + '\n'
@@ -100,7 +181,8 @@ class ItemSG3(ItemSG2):
         self, device_name: str, nv_name: str, idx: int, access: str, snvt_name: str,
         snvt_id: int, nv_format: str, nv_size: int, scale_a: int, scale_b: int,
         scale_c: int, address: int, reg_count: int, slave: int = 1, mb_format: str = 'RAW',
-        reg_type: str = 'HOLDING', mul_coef: str = 'x1', div_coef: str = '/1', description: str = ''
+        reg_type: str = 'HOLDING', mul_coef: str = 'x1', div_coef: str = '/1', 
+        description: str = '', scaling_opc: Optional[ScalingOPC] = None
     ):
         super().__init__(
             device_name=device_name, nv_name=nv_name, idx=idx, access=access,
@@ -115,6 +197,7 @@ class ItemSG3(ItemSG2):
         self.reg_count = reg_count
         self.mul_coef = mul_coef
         self.div_coef = div_coef
+        self.scaling_opc = scaling_opc
         self._all_fields = [
             self.device_name, self.nv_name, self.idx, self.access, self.snvt_name, self.snvt_id,
             self.nv_format, self.nv_size, self.scale_a, self.scale_b, self.scale_c, self.slave,
@@ -294,10 +377,19 @@ class FileSG3(LMGateProjectFile):
         self,
         device_name: str,
         nv: NetworkVariable,
-        snvt_info: pd.Series
+        snvt_info: pd.Series,
+        scaling_opc: Optional[dict] = None
     ) -> str:
         nv_size = int(snvt_info['nv_size'])
         reg_count = self.eval_reg_count(nv_size)
+        
+        scaling_opc_dto = None
+        if scaling_opc and isinstance(scaling_opc, dict):
+            try:
+                scaling_opc_dto = ScalingOPC(**scaling_opc)
+            except TypeError as e:
+                raise ValueError(f"Invalid scaling_opc: {e}")
+        
         item = ItemSG3(
             device_name=device_name,
             nv_name=nv.var_name,
@@ -311,7 +403,8 @@ class FileSG3(LMGateProjectFile):
             scale_b=int(snvt_info['scale_b']),
             scale_c=int(snvt_info['scale_c']),
             address=self.last_reg_address,
-            reg_count=reg_count
+            reg_count=reg_count,
+            scaling_opc=scaling_opc_dto
         )
         self.items.append(item)
         self.last_reg_address += reg_count
@@ -321,12 +414,14 @@ class FileSG3(LMGateProjectFile):
         self,
         device_name: str,
         nv: NetworkVariable,
-        snvt_info: pd.Series
+        snvt_info: pd.Series,
+        scaling_opc: Optional[dict] = None
     ):
         line = self.create_line(
             device_name=device_name,
             nv = nv,
-            snvt_info=snvt_info
+            snvt_info=snvt_info,
+            scaling_opc=scaling_opc
         )
         self.content += line
 
@@ -436,15 +531,20 @@ class LMGateProject:
         nv = self.create_nv_from_str(nv_block=nv_block)
         return nv
 
-    def generate_opc_config(self):
+    def generate_opc_config(self, num_of_devices):
         for item in self.file_sg3.items:
+            name, unit = item.nv_name.split('_')
+            tag_name = f'AC_{unit}.{name}'
+            if num_of_devices > 1:
+                tag_name = f'{item.device_name}.AC_{unit}_{name}'
             row = {
-                'Tag Name': f'{item.device_name}.{item.nv_name}', 
+                'Tag Name': tag_name, 
                 'Address': str(400001 + item.address), 
                 'Data Type': 'Word', 
                 'Respect Data Type': 1, 
                 'Client Access': 'R/W', 
                 'Scan Rate': 100, 
+                'Description': item.description, 
                 'Scaling': None, 
                 'Raw Low': None, 
                 'Raw High': None, 
@@ -454,10 +554,24 @@ class LMGateProject:
                 'Clamp Low': None, 
                 'Clamp High': None, 
                 'Eng Units': None, 
-                'Description': None, 
                 'Negate Value': None
             }
-            self.opc_config.loc[len(self.opc_config)] = row
+            if item.scaling_opc is not None:
+                scaling_settings = {
+                    'Scaling': item.scaling_opc.scaling_type, 
+                    'Raw Low': item.scaling_opc.raw_low, 
+                    'Raw High': item.scaling_opc.raw_high, 
+                    'Scaled Low': item.scaling_opc.scaled_low, 
+                    'Scaled High': item.scaling_opc.scaled_high, 
+                    'Scaled Data Type': item.scaling_opc.scaled_data_type, 
+                    'Clamp Low': item.scaling_opc.clamp_low, 
+                    'Clamp High': item.scaling_opc.clamp_high, 
+                    'Eng Units': item.scaling_opc.eng_units, 
+                    'Negate Value': item.scaling_opc.negate_value
+                }
+                row.update(scaling_settings)
+            new_row_idx = len(self.opc_config)
+            self.opc_config.loc[new_row_idx] = row
 
     def generate_prj(self):
         text = (
@@ -482,6 +596,7 @@ class LMGateProject:
         return text
 
     def generate(self):
+        num_of_devices = len(self.devices)
         for device in self.devices:
             device_name = device["device_name"]
             self.file_sg1.add_line(device_name=device_name)
@@ -489,9 +604,19 @@ class LMGateProject:
                 for var_name in self.required_vars:
                     nv = self.extract_nv_from_xif(var_name=var_name, address=address)
                     snvt_info = self.snvt_table.loc[nv.snvt_index]
-                    self.file_sg2.add_line(device_name=device_name, nv=nv, snvt_info=snvt_info)
-                    self.file_sg3.add_line(device_name=device_name, nv=nv, snvt_info=snvt_info)
-        self.generate_opc_config()
+                    var_opc_scaling = opc_scaling_map.get(var_name)
+                    self.file_sg2.add_line(
+                        device_name=device_name,
+                        nv=nv,
+                        snvt_info=snvt_info
+                    )
+                    self.file_sg3.add_line(
+                        device_name=device_name,
+                        nv=nv,
+                        snvt_info=snvt_info,
+                        scaling_opc=var_opc_scaling
+                    )
+        self.generate_opc_config(num_of_devices)
 
     def dump_prj(self):
         content = self.generate_prj()
