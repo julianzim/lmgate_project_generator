@@ -54,6 +54,22 @@ opc_scaling_map = {
         'raw_high': 51201.0,
         'scaled_low': 0.0,
         'scaled_high': 200.0
+    },
+    'nviFanSpeed': {
+        'scaling_type': ScalingType.LINEAR,
+        'scaled_data_type': ScaledDataType.WORD,
+        'raw_low': 0.0,
+        'raw_high': 51201.0,
+        'scaled_low': 0.0,
+        'scaled_high': 200.0
+    },
+    'nvoHvacExist': {
+        'scaling_type': ScalingType.LINEAR,
+        'scaled_data_type': ScaledDataType.WORD,
+        'raw_low': 0.0,
+        'raw_high': 512.0,
+        'scaled_low': 0.0,
+        'scaled_high': 2.0
     }
 }
 
@@ -624,7 +640,17 @@ class LMGateProject:
             f.write(content)
 
     def dump_opc_csv(self):
-        self.opc_config.to_csv(f'result/{self.name.split('.')[0]}_opc.csv', index=False)
+        self.opc_config.to_csv(f'result/{self.name.split('.')[0]}_opc_device.csv', index=False)
+
+    def dump_telegraf_nodes(self):
+        proj_name = self.name.split('.')[0]
+        filepath = f'result/{proj_name}_telegraf_nodes.txt'
+        with open(filepath, "w") as f:
+            f.write("nodes = [\n")
+            for tag in self.opc_config["Tag Name"]:
+                node_tmpl = f'name = "{proj_name}.{tag}", namespace = "2", identifier_type = "s", identifier = "LMGate.{proj_name}.{tag}"'
+                f.write("{" + node_tmpl + "},\n")
+            f.write("]")
 
     def dump(self):
         self.file_sg1.dump()
@@ -632,3 +658,4 @@ class LMGateProject:
         self.file_sg3.dump()
         self.dump_prj()
         self.dump_opc_csv()
+        self.dump_telegraf_nodes()
