@@ -643,14 +643,52 @@ class LMGateProject:
         self.opc_config.to_csv(f'result/{self.name.split('.')[0]}_opc_device.csv', index=False)
 
     def dump_telegraf_nodes(self):
+        DIV_100 = ['nviSetpoint', 'nvoSetpoint', 'nviFanSpeed', 'nvoFanSpeed', 'nvoSpaceTemp']
+        DIV_10 = []
+
+        TELEGRAF_SCALING_MAP = {
+            0.01: [],
+            0.1: [],
+            1.0: []
+        }
+        
         proj_name = self.name.split('.')[0]
         filepath = f'result/{proj_name}_telegraf_nodes.txt'
+
+        self.opc_config["Tag Name"] = f"{proj_name}." + self.opc_config["Tag Name"]
+        tags = self.opc_config["Tag Name"].to_list()
+        tags_count = len(tags)
+        
+        for i in range(tags_count):
+            var_name = tags[i].split('.')[-1]
+            if var_name in DIV_100:
+                TELEGRAF_SCALING_MAP[0.01].append(tags[i])
+            elif var_name in DIV_10:
+                TELEGRAF_SCALING_MAP[0.1].append(tags[i])
+            else:
+                TELEGRAF_SCALING_MAP[1.0].append(tags[i])
+
+        scaling_blocks_str = ''
+        for factor, vars in TELEGRAF_SCALING_MAP.items():
+            if vars:
+                scaling_block = (
+                    f"[[processors.scale]]\n"
+                    f"[[processors.scale.scaling]]\n"
+                    f"factor = {factor}\n"
+                    f"offset = 0.0\n"
+                    f"fields = [\"{'", "'.join(vars)}\"]\n\n"
+                )
+                scaling_blocks_str += scaling_block
+
+        nodes_list = []
+        for tag in self.opc_config["Tag Name"]:
+            node = f'{{name = "{tag}", namespace = "2", identifier_type = "s", identifier = "LMGate.{tag}"}}'
+            nodes_list.append(node)
+        nodes_block = f"nodes = [\n{',\n'.join(nodes_list)}\n]"
+
         with open(filepath, "w") as f:
-            f.write("nodes = [\n")
-            for tag in self.opc_config["Tag Name"]:
-                node_tmpl = f'name = "{proj_name}.{tag}", namespace = "2", identifier_type = "s", identifier = "LMGate.{proj_name}.{tag}"'
-                f.write("{" + node_tmpl + "},\n")
-            f.write("]")
+            f.write(scaling_blocks_str)
+            f.write(nodes_block)
 
     def dump(self):
         self.file_sg1.dump()
