@@ -643,10 +643,12 @@ class LMGateProject:
         self.opc_config.to_csv(f'result/{self.name.split('.')[0]}_opc_device.csv', index=False)
 
     def dump_telegraf_nodes(self):
-        DIV_100 = ['nviSetpoint', 'nvoSetpoint', 'nviFanSpeed', 'nvoFanSpeed', 'nvoSpaceTemp']
+        DIV_256 = ['nviFanSpeed']
+        DIV_100 = ['nviSetpoint', 'nvoSetpoint', 'nvoSpaceTemp']
         DIV_10 = []
 
         TELEGRAF_SCALING_MAP = {
+            0.00390625: [],
             0.01: [],
             0.1: [],
             1.0: []
@@ -661,7 +663,9 @@ class LMGateProject:
         
         for i in range(tags_count):
             var_name = tags[i].split('.')[-1]
-            if var_name in DIV_100:
+            if var_name in DIV_256:
+                TELEGRAF_SCALING_MAP[0.00390625].append(tags[i])
+            elif var_name in DIV_100:
                 TELEGRAF_SCALING_MAP[0.01].append(tags[i])
             elif var_name in DIV_10:
                 TELEGRAF_SCALING_MAP[0.1].append(tags[i])
